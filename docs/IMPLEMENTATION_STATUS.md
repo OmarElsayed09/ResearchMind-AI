@@ -1,0 +1,5 @@
+# Implementation status
+
+Implemented and ready to validate locally: FastAPI health, PDF upload/extraction/chunking, duplicate detection, SQLite metadata persistence, hybrid retrieval (BM25 + BGE-M3/Qdrant adapter with an explicit deterministic fallback + RRF), optional lazy Cross-Encoder reranking, structured citation payloads, optional Ollama grounded generation, validated runtime settings, React research chat, Docker Compose, baseline CI, backend tests, reusable retrieval metrics, and a QASPER schema/summary preparation script.
+
+Verified in this workspace: Python compilation of the backend modules, deterministic hybrid-retrieval smoke test, and `npm run build` for the frontend. Not yet executed: Python dependency installation (the package download did not complete in the execution window), Ollama integration, Docker Compose, real BGE-M3/Qdrant adapter, QASPER download/EDA/evaluation, PostgreSQL/Alembic migration, streaming endpoints, Playwright tests, and full multi-document comparison. These are intentionally not claimed complete. Resume with: `cd backend; .\.venv\Scripts\python.exe -m pip install -e ".[test]"; .\.venv\Scripts\python.exe -m pytest`.
