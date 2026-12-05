@@ -1,3 +1,6 @@
+import json
+import logging
+from fastapi.responses import FileResponse
 import hashlib, shutil, time
 from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, HTTPException
@@ -10,6 +13,8 @@ from app.retrieval.hybrid import rrf
 from app.embeddings.vector_index import vector_index
 from app.retrieval.reranker import rerank
 from app.generation.answer import generate
+
+logger = logging.getLogger(__name__)
 
 app=FastAPI(title='ResearchMind AI',version='0.1.0'); app.add_middleware(CORSMiddleware,allow_origins=['http://localhost:5173'],allow_methods=['*'],allow_headers=['*'])
 @app.on_event('startup')
@@ -48,12 +53,25 @@ async def upload(file:UploadFile=File(...)):
         status='indexed' if indexed else 'lexical'
         set_index_status(doc_id,status)
     except Exception as e:
+        logger.exception('PDF processing failed')
         if doc_id is not None:
             vector_index.delete_document(doc_id)
             delete_document(doc_id)
         target.unlink(missing_ok=True)
         raise HTTPException(422, 'Unable to process document') from e
     return {'id':doc_id,'pages':pages,'chunks':len(chunks),'status':status}
+@app.get('/api/v1/documents/{document_id}/pdf')
+def preview_pdf(document_id: str):
+    document = get_document(document_id)
+    if not document:
+        raise HTTPException(404, 'Document not found')
+    path = UPLOAD_DIR / f"{document['sha256']}.pdf"
+    if not path.is_file():
+        raise HTTPException(404, 'PDF file not found')
+    return FileResponse(path, media_type='application/pdf',
+                        headers={'X-Content-Type-Options': 'nosniff'})
+
+
 @app.delete('/api/v1/documents/{document_id}',status_code=204)
 def remove(document_id:str):
     document=get_document(document_id)
@@ -77,6 +95,32 @@ async def ask(body:Ask):
 def list_conversations(): return {'items':recent_conversations()}
 @app.get('/api/v1/conversations/{conversation_id}')
 def get_conversation(conversation_id:str): return {'id':conversation_id,'messages':conversation_messages(conversation_id)}
+def render_comparison(draft, references, covered, categories):
+    fallback = (
+        'The model did not produce valid references for every selected paper. '
+        'Review the retrieved passages below, or try generating the comparison again.'
+    )
+    try:
+        claims = json.loads(draft)['claims']
+        if not isinstance(claims, list) or not 1 <= len(claims) <= 36:
+            return fallback
+        grouped = {category: [] for category in categories}
+        cited = set()
+        for entry in claims:
+            passage = references[entry['evidence']]
+            claim = entry['claim'].strip()
+            if not claim or len(claim) > 500 or '[' in claim or len(claim.splitlines()) != 1:
+                return fallback
+            grouped[entry['category']].append(f"- {passage['title']}: {claim} [{passage['id']}]")
+            cited.add(passage['document_id'])
+        if cited == covered:
+            return '\n\n'.join(category + '\n' + '\n'.join(lines)
+                               for category, lines in grouped.items() if lines)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        pass
+    return fallback
+
+
 @app.post('/api/v1/research/compare')
 async def compare(body:Compare):
     selected=[d for d in documents() if d['id'] in body.document_ids]
@@ -87,13 +131,41 @@ async def compare(body:Compare):
     evidence = []
     for paper in selected:
         paper_chunks = [chunk for chunk in chunks if chunk['document_id'] == paper['id']]
-        evidence.extend(rrf(query, paper_chunks, per_paper))
-    prompt='Compare the selected papers using only evidence. Separate methodology, findings, limitations, and agreements/disagreements.'
-    covered={hit['document_id'] for hit in evidence}
+        dense = vector_index.search(query, per_paper * 3, [paper['id']]) if paper_chunks else {}
+        evidence.extend(rrf(query, paper_chunks, per_paper, dense))
+    covered = {hit['document_id'] for hit in evidence}
     if any(doc['id'] not in covered for doc in selected):
-        answer='Insufficient retrieved evidence to compare every selected paper. Inspect the available citations or try different papers.'
+        answer = 'Insufficient retrieved evidence to compare every selected paper. Inspect the available citations or try different papers.'
     else:
-        answer=await generate(prompt,evidence,get_settings())
+        labeled = [dict(hit, citation_label=f'E{index}') for index, hit in enumerate(evidence, 1)]
+        references = {hit['citation_label']: hit for hit in labeled}
+        categories = ('Methodology', 'Findings', 'Limitations')
+        schema = {
+            'type': 'object',
+            'required': ['claims'],
+            'properties': {'claims': {
+                'type': 'array',
+                'items': {
+                    'type': 'object',
+                    'required': ['category', 'claim', 'evidence'],
+                    'properties': {
+                        'category': {'type': 'string', 'enum': list(categories)},
+                        'claim': {'type': 'string'},
+                        'evidence': {'type': 'string', 'enum': list(references)},
+                    },
+                },
+            }},
+        }
+        prompt = (
+            'Return a JSON object with a claims array. For each paper, extract its methodology, '
+            'numeric findings when available, and limitations. Each claim must come from a '
+            'single passage. Use its E-number in the evidence field, for example E1. '
+            'Use only explicit facts from the selected passage. Omit missing details.'
+        )
+        draft = await generate(prompt, labeled, {
+            **get_settings(), 'temperature': 0, 'response_schema': schema,
+        })
+        answer = render_comparison(draft, references, covered, categories)
     return {'documents':selected,'analysis':answer,'citations':[{'document_id':x['document_id'],'chunk_id':x['id'],'title':x['title'],'page_number':x['page_number'],'supporting_text':x['text']} for x in evidence]}
 @app.get('/api/v1/analytics')
 def analytics():

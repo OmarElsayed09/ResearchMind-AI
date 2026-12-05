@@ -2,7 +2,7 @@
 from __future__ import annotations
 from functools import lru_cache
 import httpx
-from app.core.config import EMBEDDING_MODEL, OLLAMA_URL, QDRANT_PATH, QDRANT_URL, VECTOR_COLLECTION
+from app.core.config import EMBEDDING_MODEL, OLLAMA_CPU_ONLY, OLLAMA_URL, QDRANT_PATH, QDRANT_URL, VECTOR_COLLECTION
 
 @lru_cache(maxsize=1)
 def _encoder():
@@ -12,7 +12,10 @@ def _encoder():
 def _embed(inputs: list[str]) -> list[list[float]]:
     """Prefer the already-running Ollama bge-m3 model; fall back to sentence-transformers."""
     try:
-        response=httpx.post(f'{OLLAMA_URL}/api/embed',json={'model':'bge-m3:latest','input':inputs},timeout=90)
+        payload = {'model': 'bge-m3:latest', 'input': inputs}
+        if OLLAMA_CPU_ONLY:
+            payload['options'] = {'num_gpu': 0}
+        response = httpx.post(f'{OLLAMA_URL}/api/embed', json=payload, timeout=90)
         response.raise_for_status(); return response.json()['embeddings']
     except Exception:
         return _encoder().encode(inputs, normalize_embeddings=True).tolist()

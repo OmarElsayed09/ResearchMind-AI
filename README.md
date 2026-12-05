@@ -32,6 +32,8 @@ Open `http://localhost:5173`; API docs are at `http://localhost:8000/docs`.
 
 ## AI runtime
 
+If Ollama reports a CUDA out-of-memory error, set `$env:OLLAMA_CPU_ONLY='1'` in PowerShell before starting the API. This runs embedding and generation on the CPU, uses a 2,048-token generation context, and can increase latency. Use a smaller retrieval depth with long passages in this mode.
+
 Install Ollama and run `ollama pull qwen2.5:3b`. If Ollama is not available, uploads and retrieval remain functional and the UI clearly reports that generation is unavailable. BGE-M3/Qdrant are declared as an optional dependency path, not falsely claimed as active in this baseline.
 
 ## Testing
@@ -70,3 +72,51 @@ read the separately bundled Omar's Library lecture fixtures. On one run,
 BM25 returned a labeled page in its top five chunks for 4 of 15 answerable
 single-turn cases scoped to the labeled PDF. This mixed-language check
 does not exercise dense retrieval, comparison generation, or QASPER.
+
+### Lexical, dense, and hybrid retrieval
+
+From the project root, run the following with local Ollama and bge-m3 installed.
+
+```powershell
+backend\.venv\Scripts\python.exe benchmarks/lecture_retrieval.py ../rag-agent/evaluation --dense
+```
+
+On the same 15 mixed-language questions, a labeled page appeared within five
+chunks for BM25 on 4 cases, dense retrieval on 14 cases, and reciprocal rank
+fusion on 15 cases. Each query was scoped to its known PDF. The runner scores
+in-memory embeddings using the application's fusion function. The small
+fixture evaluates page retrieval and does not measure generated answer quality,
+cross-document search, Qdrant behavior, or QASPER performance.
+[Per-question results](benchmarks/lecture-ranking-results.json)
+
+Add `--library` after `--dense` to rank all three PDFs for every question.
+Requiring both the correct paper and the reference page, the full-library
+run found 3/15 with BM25, 10/15 with dense retrieval, and 10/15 with hybrid
+retrieval in the top five. [Per-question results](benchmarks/lecture-library-results.json)
+
+In Compare, each paper has its own evidence panel. Recognized inline
+citations open the corresponding passage, with a link to the PDF page.
+Passages and links help reviewers check the generated claims manually.
+
+Paper comparison combines lexical and available dense results within each
+selected paper. Each passage passed to generation carries the paper title
+and PDF page when available. A regression test checks that comparison
+retains passages from both selected papers even when neither passage
+matches the lexical query. Claim accuracy still needs reviewer annotation.
+
+Ollama returns comparison claims as JSON records with a section and a
+short evidence label. The API reads the paper title from the matching passage
+and builds the citation link. Invalid references or missing paper coverage
+leave the retrieved passages available for review. This verifies reference coverage; readers still
+need to check whether each cited passage supports its claim.
+
+An opt-in comparison test uploads two synthetic PDFs to a temporary local
+index and checks whether the model attributes both findings to their
+respective page-one citations. From the backend folder, enable
+`LIVE_RESEARCHMIND=1` in the environment and run
+`python -m pytest tests/test_live_local.py -k comparison -q`.
+
+In the local two-paper smoke test, Qwen 2.5 3B returned Alpha's sample of 17
+and Beta's sample of 42 with valid references to page 1 of the respective
+PDFs. The fixture verifies the upload-to-citation path for two synthetic
+findings. It does not estimate accuracy on real scientific comparisons.

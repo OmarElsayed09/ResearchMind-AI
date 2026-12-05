@@ -171,6 +171,11 @@ def test_pdf_upload_search_and_comparison_with_page_citations(monkeypatch, tmp_p
             response = client.post('/api/v1/documents/upload', files={'file': (name, pdf(text), 'application/pdf')})
             assert response.status_code == 201, response.text
             ids.append(response.json()['id'])
+        preview = client.get(f'/api/v1/documents/{ids[0]}/pdf')
+        assert preview.status_code == 200
+        assert preview.headers['content-type'] == 'application/pdf'
+        assert preview.content.startswith(b'%PDF')
+        assert client.get('/api/v1/documents/unknown/pdf').status_code == 404
         search = client.post('/api/v1/search', json={'question': 'randomized trials', 'document_ids': [ids[0]]}).json()
         assert search['results'][0]['page_number'] == 1
         assert search['results'][0]['document_id'] == ids[0]
@@ -207,5 +212,48 @@ def test_compare_reserves_evidence_for_shorter_paper(monkeypatch):
         return 'Comparison generated.'
     monkeypatch.setattr(main, 'generate', generate)
     result = asyncio.run(main.compare(main.Compare(document_ids=['long', 'short'])))
-    assert result['analysis'] == 'Comparison generated.'
+    assert 'did not produce valid references' in result['analysis']
     assert {citation['document_id'] for citation in result['citations']} == {'long', 'short'}
+
+
+def test_comparison_uses_dense_passages_scoped_to_each_paper(monkeypatch):
+    import asyncio
+    papers = [{'id': 'a'}, {'id': 'b'}]
+    chunks = [
+        {'id': key, 'document_id': key, 'text': 'Ablation changed the outcome.',
+         'title': key, 'page_number': 1}
+        for key in ('a', 'b')
+    ]
+    queried = []
+    def search(_query, _limit, ids):
+        queried.append(ids)
+        return {ids[0]: 0.9}
+
+    async def generate(_prompt, evidence, _settings):
+        assert {hit['document_id'] for hit in evidence} == {'a', 'b'}
+        assert [hit['citation_label'] for hit in evidence] == ['E1', 'E2']
+        assert _settings['response_schema']['type'] == 'object'
+        return '{"claims":[{"category":"Findings","claim":"Alpha evidence","evidence":"E1"},{"category":"Findings","claim":"Beta evidence","evidence":"E2"}]}'
+
+    monkeypatch.setattr(main, 'documents', lambda: papers)
+    monkeypatch.setattr(main, 'all_chunks', lambda ids: chunks)
+    monkeypatch.setattr(main, 'get_settings', lambda: {})
+    monkeypatch.setattr(main.vector_index, 'search', search)
+    monkeypatch.setattr(main, 'generate', generate)
+    result = asyncio.run(main.compare(main.Compare(document_ids=['a', 'b'])))
+    assert queried == [['a'], ['b']]
+    assert len(result['citations']) == 2
+    assert result['analysis'].splitlines() == ['Findings', '- a: Alpha evidence [a]', '- b: Beta evidence [b]']
+
+
+def test_comparison_rejects_unknown_reference_even_when_other_papers_are_cited():
+    import json
+    references = {
+        'E1': {'id': 'one', 'document_id': 'a', 'title': 'Paper A'},
+        'E2': {'id': 'two', 'document_id': 'b', 'title': 'Paper B'},
+    }
+    claims = [{'category': 'Findings', 'claim': 'Finding', 'evidence': key}
+              for key in ('E1', 'E2', 'E99')]
+    result = main.render_comparison(json.dumps({'claims': claims}), references, {'a', 'b'}, ('Findings',))
+    assert 'did not produce valid references' in result
+    assert '[one]' not in result
