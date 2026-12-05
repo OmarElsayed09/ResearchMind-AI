@@ -58,7 +58,7 @@ Architecture: PDFs are parsed into page-aware chunks stored in SQLite; BM25 and 
 
 The interface was captured with an empty temporary library.
 
-![ResearchMind interface with no indexed papers](screenshots/local-empty-library.jpg)
+![ResearchMind’s dark research workspace with the question composer and evidence panel](screenshots/researchmind-workspace.png)
 
 
 Paper comparison gives each selected paper its own lexical evidence budget
