@@ -10,6 +10,18 @@ Local-first scientific-paper RAG workspace with PDF ingestion, page-aware chunks
 
 **Verification.** A synthetic two-PDF test checks page citations and comparison coverage. The [lexical diagnostic](benchmarks/lecture-bm25-results.json) found the labeled page for 4 of 15 questions in the top five chunks on a small mixed-language fixture. This measures document-scoped BM25 retrieval.
 
+### Reproduce the local PDF walkthrough
+
+With the optional ML dependencies installed and Ollama serving `bge-m3` and `qwen2.5:3b`, run from `backend`:
+
+```powershell
+$env:LIVE_RESEARCHMIND='1'
+$env:OLLAMA_CPU_ONLY='1'
+python -m pytest -q tests/test_live_local.py
+```
+
+Both live checks passed with disposable SQLite and Qdrant stores: indexed PDF search returned the expected document and page, and the comparison traced the synthetic counts 17 and 42 to their respective papers. This exercises the API on constructed inputs. It does not measure performance on real scientific papers or exercise browser controls.
+
 ## Run locally
 
 ```powershell
