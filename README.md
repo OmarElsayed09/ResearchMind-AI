@@ -132,3 +132,15 @@ In the local two-paper smoke test, Qwen 2.5 3B returned Alpha's sample of 17
 and Beta's sample of 42 with valid references to page 1 of the respective
 PDFs. The fixture verifies the upload-to-citation path for two synthetic
 findings. It does not estimate accuracy on real scientific comparisons.
+
+## Review guide — Compare two results without mixing up the sources
+
+Index two papers with different results and ask for a side-by-side comparison. Remove evidence for one paper and repeat.
+
+The FastAPI backend retrieves passages per paper. Verify the paper ID and page behind each result.
+
+**Next experiment** — Build a reviewed cross-paper comparison set with contradictory results.
+
+[Omar Elsayed](https://github.com/OmarElsayed09) · [Portfolio and contact](https://omar-elsayed-portfolio.vercel.app/#contact)
+
+Check the license terms for the code, datasets and models separately before redistribution.
