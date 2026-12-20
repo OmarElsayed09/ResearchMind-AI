@@ -6,3 +6,16 @@ frontend/node_modules/
 frontend/dist/
 frontend/tsconfig.tsbuildinfo
 .env
+
+# Local configuration and generated files
+.env.*
+!.env.example
+*.log
+*.db
+*.sqlite*
+*.pem
+*.key
+.pytest_cache/
+venv/
+node_modules/
+.next/
