@@ -2,6 +2,14 @@
 
 Local-first scientific-paper RAG workspace with PDF ingestion, page-aware chunks, hybrid BM25/dense-proxy retrieval, reciprocal-rank fusion, evidence cards, optional Ollama generation, and a professional React UI.
 
+## At a glance
+
+- **Search:** Page-aware PDF ingestion, BM25, optional dense retrieval with BGE-M3/Qdrant, and reciprocal-rank fusion.
+- **Compare:** Separate evidence budgets for selected papers, citations linked to source pages, and abstention if evidence is missing.
+- **Stack:** FastAPI, React, SQLite, Ollama, Docker Compose.
+
+The [retrieval diagnostic](#lexical-dense-and-hybrid-retrieval) compares lexical, dense and hybrid rankings on 15 mixed-language lecture questions. It does not measure answer accuracy or performance on scientific papers.
+
 ## Reviewer walkthrough
 
 1. Start the API and frontend. Upload two text-based PDFs through the workspace.
@@ -93,18 +101,17 @@ From the project root, run the following with local Ollama and bge-m3 installed.
 backend\.venv\Scripts\python.exe benchmarks/lecture_retrieval.py ../rag-agent/evaluation --dense
 ```
 
-On the same 15 mixed-language questions, a labeled page appeared within five
-chunks for BM25 on 4 cases, dense retrieval on 14 cases, and reciprocal rank
-fusion on 15 cases. Each query was scoped to its known PDF. The runner scores
-in-memory embeddings using the application's fusion function. The small
-fixture evaluates page retrieval and does not measure generated answer quality,
-cross-document search, Qdrant behavior, or QASPER performance.
-[Per-question results](benchmarks/lecture-ranking-results.json)
+On the same 15 mixed-language questions, a labeled page appeared within the first five retrieved chunks as follows:
 
-Add `--library` after `--dense` to rank all three PDFs for every question.
-Requiring both the correct paper and the reference page, the full-library
-run found 3/15 with BM25, 10/15 with dense retrieval, and 10/15 with hybrid
-retrieval in the top five. [Per-question results](benchmarks/lecture-library-results.json)
+| Retrieval method | Known PDF (hits/15) | Full library (hits/15) |
+| --- | ---: | ---: |
+| BM25 | 4 | 3 |
+| Dense (BGE-M3) | 14 | 10 |
+| Hybrid (RRF) | 15 | 10 |
+
+Add `--library` after `--dense` to rank all three PDFs for every question, requiring both the correct paper and the reference page. The runner scores in-memory embeddings using the application's fusion function. This small fixture evaluates page retrieval only; it does not measure generated answer quality, Qdrant behavior, or QASPER performance.
+
+[Known-PDF results](benchmarks/lecture-ranking-results.json) · [Full-library results](benchmarks/lecture-library-results.json)
 
 In Compare, each paper has its own evidence panel. Recognized inline
 citations open the corresponding passage, with a link to the PDF page.
